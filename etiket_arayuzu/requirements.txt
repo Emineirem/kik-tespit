@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pydicom
+numpy
+pandas
+pillow
+pylibjpeg
+pylibjpeg-libjpeg
+pylibjpeg-openjpeg

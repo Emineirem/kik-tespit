@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KİK Etiket Kontrolü (radyolog)</title>
+<style>
+  :root { --zemin:#15181d; --panel:#1e232a; --panel2:#262c35; --cizgi:#333b47; --yazi:#e6e9ee; --soluk:#9aa4b2;
+          --vurgu:#4f8cff; --yesil:#3fb27f; --turuncu:#f0a33a; --kirmizi:#e5534b; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--zemin); color:var(--yazi);
+    font:15px/1.45 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  body { display:grid; grid-template-columns:250px 1fr; grid-template-rows:48px 1fr; height:100vh; }
+  header { grid-column:1/-1; display:flex; align-items:center; gap:14px; padding:0 16px; background:var(--panel);
+    border-bottom:1px solid var(--cizgi); }
+  header h1 { font-size:16px; margin:0; } header a { color:var(--vurgu); } header .sag { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  #liste { background:var(--panel); border-right:1px solid var(--cizgi); overflow:auto; }
+  #liste .ozet { padding:10px 12px; font-size:12px; color:var(--soluk); border-bottom:1px solid var(--cizgi); }
+  #liste ul { list-style:none; margin:0; padding:0; }
+  #liste li { padding:8px 12px; cursor:pointer; border-bottom:1px solid #1a1e24; display:flex; gap:8px; align-items:center; }
+  #liste li:hover { background:var(--panel2); } #liste li.secili { background:#2b3a55; }
+  #liste li .k { margin-left:auto; font-size:11px; color:var(--soluk); }
+  .rozet { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--cizgi); white-space:nowrap; }
+  .rozet.onay { background:#1f4a35; border-color:var(--yesil); } .rozet.duzelt { background:#4d2a26; border-color:var(--kirmizi); }
+  .rozet.degisti { background:#4d3b1c; border-color:var(--turuncu); } .rozet.bekliyor { color:var(--soluk); }
+  main { overflow:auto; padding:14px 18px 40px; }
+  button, select, input, textarea { font:inherit; color:var(--yazi); background:var(--panel2); border:1px solid var(--cizgi);
+    border-radius:6px; padding:6px 11px; }
+  button { cursor:pointer; } button:hover { border-color:var(--vurgu); }
+  button.yesil { background:#1f4a35; border-color:var(--yesil); } button.kirmizi { background:#4d2a26; border-color:var(--kirmizi); }
+  .kart { background:var(--panel); border:1px solid var(--cizgi); border-radius:10px; padding:12px 16px; margin-bottom:14px; }
+  .kart h2 { margin:0 0 6px; font-size:18px; }
+  table.bilgi { border-collapse:collapse; } table.bilgi td { padding:2px 14px 2px 0; vertical-align:top; }
+  table.bilgi td:first-child { color:var(--soluk); }
+  .lejant { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; margin:6px 0 10px; }
+  .lejant span::before { content:""; display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:5px;
+    vertical-align:-1px; background:var(--r); }
+  .izgara { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:14px; }
+  figure { margin:0; background:#000; border:1px solid var(--cizgi); border-radius:8px; overflow:hidden; }
+  figure canvas { width:100%; display:block; }
+  figcaption { padding:6px 10px; font-size:13px; background:var(--panel2); }
+  .arac { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0 12px; }
+  textarea { width:100%; min-height:60px; }
+  .bos { color:var(--soluk); padding:40px; text-align:center; }
+  .uyari { color:var(--turuncu); }
+  @media print {
+    body { display:block; height:auto; background:#fff; color:#000; }
+    header, #liste, .arac, .karar, .yazdirma-gizle { display:none !important; }
+    main { overflow:visible; padding:0; }
+    .kart { border:1px solid #999; background:#fff; color:#000; break-inside:avoid; }
+    figure { break-inside:avoid; } figcaption { background:#eee; color:#000; }
+    table.bilgi td:first-child { color:#444; }
+    .izgara { grid-template-columns:1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Etiket kontrolü · radyolog</h1>
+  <a href="/">← Etiketleme ekranı</a>
+  <div class="sag">
+    <label>Kontrol eden <input id="kim" size="6" placeholder="ör. AH"></label>
+    <button id="yazdir" title="Bu tetkiki PDF olarak kaydet veya yazdır (dosya bu bilgisayarda kalır)">Yazdır / PDF</button>
+  </div>
+</header>
+<aside id="liste"><div class="ozet" id="ozet"></div><ul id="ul"></ul></aside>
+<main id="ana"><div class="bos">Soldan bir tetkik seçin.<br>Yalnızca etiketlenmiş tetkikler listelenir.</div></main>
+<script>
+const ALT_RENK = { "Epidural":"#ff6b6b", "İntraparankimal":"#ffa94d", "İntraventriküler":"#ffd43b",
+                   "Subaraknoid":"#69db7c", "Subdural":"#4dabf7" };
+const DIGER_RENK = "#e5534b";
+const HOCA_YAZI = { onay:"Onaylandı", duzelt:"Düzeltilmeli", degisti:"Etiket değişti — tekrar bakılmalı", bekliyor:"Bakılmadı" };
+const $ = s => document.querySelector(s);
+let liste = [], secili = null, veri = null, pencere = "beyin", cizimGoster = true;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+try { $("#kim").value = localStorage.getItem("kik_kontrol_eden") || ""; } catch (e) {}
+$("#kim").onchange = () => { try { localStorage.setItem("kik_kontrol_eden", $("#kim").value); } catch (e) {} };
+$("#yazdir").onclick = () => window.print();
+
+async function api(yol, govde) {
+  const r = await fetch(yol, govde ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(govde) } : {});
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  return r.json();
+}
+
+async function listeYukle() {
+  liste = await api("/api/kontrol/liste");
+  const say = k => liste.filter(t => t.hoca === k).length;
+  $("#ozet").textContent = `${liste.length} etiketli tetkik · ${say("onay")} onaylı · ${say("duzelt")} düzeltilecek · ` +
+                           `${say("degisti")} değişti · ${say("bekliyor")} bakılmadı`;
+  $("#ul").innerHTML = liste.map(t => `<li data-kod="${esc(t.kod)}" class="${t.kod === secili ? "secili" : ""}">
+      ${esc(t.kod)}<span class="k">${t.kapsam.startsWith("Dışla") ? "dışlandı" : t.kanama === "Evet" ? "kanama" : t.kanama === "Hayır" ? "yok" : ""}</span>
+      <span class="rozet ${t.hoca}">${t.hoca === "onay" ? "✓" : t.hoca === "duzelt" ? "✎" : t.hoca === "degisti" ? "!" : "–"}</span></li>`).join("")
+    || `<li style="cursor:default;color:var(--soluk)">Henüz etiketlenmiş tetkik yok</li>`;
+  document.querySelectorAll("#ul li[data-kod]").forEach(li => li.onclick = () => ac(li.dataset.kod));
+}
+
+function bilgiSatiri(ad, deger) { return deger ? `<tr><td>${ad}</td><td>${esc(deger)}</td></tr>` : ""; }
+
+async function ac(kod) {
+  secili = kod; document.querySelectorAll("#ul li").forEach(li => li.classList.toggle("secili", li.dataset.kod === kod));
+  $("#ana").innerHTML = `<div class="bos">Yükleniyor…</div>`;
+  try { veri = await api("/api/kontrol/" + encodeURIComponent(kod)); }
+  catch (e) { $("#ana").innerHTML = `<div class="bos uyari">${esc(e.message)}</div>`; return; }
+  const e = veri.etiket, alt = Object.keys(ALT_RENK).filter(a => e[a] === "Evet");
+  const aralik = veri.bas ? `${veri.bas} – ${veri.bit}. kesit (toplam ${veri.toplam})` : "";
+  const k = veri.karar;
+  $("#ana").innerHTML = `
+    <div class="kart">
+      <h2>${esc(kod)} <span class="rozet ${veri.hoca}">${HOCA_YAZI[veri.hoca]}</span></h2>
+      <table class="bilgi">
+        ${bilgiSatiri("Kapsam", e["Kapsam"])}
+        ${bilgiSatiri("Kanama", e["Kanama"])}
+        ${bilgiSatiri("Alt tip(ler)", alt.join(", "))}
+        ${bilgiSatiri("Kesit aralığı", aralik)}
+        ${bilgiSatiri("Kanama boyutu", e["Kanama boyutu"])}
+        ${bilgiSatiri("Kanamasız bulgu", e["Kanamasız bulgu"])}
+        ${bilgiSatiri("Not", e["Not"])}
+        ${bilgiSatiri("Etiketleyen / tarih", [e["Etiketleyen"], e["Tarih"]].filter(Boolean).join(" · "))}
+        ${bilgiSatiri("Arayüz kontrolü", e["Kontrol"] !== "Tamam" ? e["Kontrol"] : "")}
+        ${k ? bilgiSatiri("Radyolog kararı", `${k["Karar"]}${k["Not"] ? " — " + k["Not"] : ""} (${[k["Kontrol eden"], k["Tarih"]].filter(Boolean).join(" · ")})`) : ""}
+      </table>
+    </div>
+    <div class="arac">
+      Pencere: <select id="pen"><option value="beyin">Beyin (40/80)</option><option value="subdural">Subdural (80/200)</option>
+                <option value="yumusak_doku">Yumuşak doku (40/380)</option></select>
+      <label><input type="checkbox" id="goster" ${cizimGoster ? "checked" : ""}> Çizimleri göster</label>
+      <span style="color:var(--soluk);font-size:13px">Görüntüye tıklayınca çizim açılıp kapanır (altındaki kanamayı görmek için).</span>
+    </div>
+    <div class="lejant">${Object.entries(ALT_RENK).map(([a, r]) => `<span style="--r:${r}">${a}</span>`).join("")}
+      <span style="--r:${DIGER_RENK}">Alt tip seçilmemiş</span></div>
+    <div class="izgara" id="izgara"></div>
+    <div class="kart karar" style="margin-top:16px">
+      <h2>Radyolog kararı</h2>
+      <textarea id="not" placeholder="Düzeltme gerekiyorsa ne yapılacağını yazın (ör. 14. kesitteki sınır daha geniş olmalı; alt tip subdural değil epidural)">${esc(k && veri.hoca !== "degisti" ? k["Not"] : "")}</textarea>
+      <div class="arac"><button class="yesil" id="onay">✓ Onaylıyorum</button>
+        <button class="kirmizi" id="duzelt">✎ Düzeltilmeli</button><span id="kararDurum"></span></div>
+    </div>`;
+  $("#pen").value = pencere;
+  $("#pen").onchange = () => { pencere = $("#pen").value; kesitleriCiz(); };
+  $("#goster").onchange = () => { cizimGoster = $("#goster").checked; kesitleriCiz(); };
+  $("#onay").onclick = () => karar("Onaylandı");
+  $("#duzelt").onclick = () => karar("Düzeltilmeli");
+  kesitleriCiz();
+}
+
+function kesitleriCiz() {
+  const iz = $("#izgara"); iz.innerHTML = "";
+  for (const i of veri.kesitler) {
+    const ciz = veri.cizimler.filter(c => c.kesit === i), kut = veri.kutular.filter(c => c.kesit === i);
+    const tipler = [...new Set([...ciz, ...kut].map(c => c.alt_tip || "alt tip seçilmemiş"))];
+    let not = tipler.length ? tipler.join(", ") : "";
+    if (!ciz.length && !kut.length && veri.bas) not = i === veri.bas ? "kanamanın başladığı kesit" : i === veri.bit ? "kanamanın bittiği kesit" : "aralığın ortası (çizim yok)";
+    if (!veri.bas && !ciz.length && !kut.length) not = "temsili kesit";
+    const fig = document.createElement("figure");
+    fig.innerHTML = `<canvas></canvas><figcaption><b>${i}. kesit</b> / ${veri.toplam}${not ? " · " + esc(not) : ""}</figcaption>`;
+    iz.appendChild(fig);
+    const cv = fig.querySelector("canvas"), img = new Image();
+    let bunuGoster = cizimGoster;
+    const boya = () => {
+      cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+      const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
+      if (!bunuGoster) return;
+      const kal = Math.max(2, img.naturalWidth / 170);
+      for (const c of ciz) {
+        const r = ALT_RENK[c.alt_tip] || DIGER_RENK;
+        g.beginPath(); c.noktalar.forEach(([x, y], j) => j ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+        g.globalAlpha = .18; g.fillStyle = r; g.fill(); g.globalAlpha = 1;
+        g.lineWidth = kal; g.strokeStyle = r; g.stroke();
+      }
+      for (const b of kut) {
+        g.lineWidth = kal; g.strokeStyle = ALT_RENK[b.alt_tip] || DIGER_RENK; g.setLineDash([kal * 3, kal * 2]);
+        g.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); g.setLineDash([]);
+      }
+    };
+    img.onload = boya;
+    img.onerror = () => { fig.querySelector("figcaption").innerHTML += ` <span class="uyari">· görüntü açılamadı</span>`; };
+    img.src = `/api/kesit/${encodeURIComponent(veri.kod)}/${i}?seri=${encodeURIComponent(veri.seri)}&pencere=${pencere}`;
+    cv.onclick = () => { bunuGoster = !bunuGoster; boya(); };
+  }
+}
+
+async function karar(k) {
+  const not = $("#not").value;
+  if (k === "Düzeltilmeli" && !not.trim()) { $("#kararDurum").innerHTML = `<span class="uyari">Ne düzeltileceğini nota yazın.</span>`; $("#not").focus(); return; }
+  try {
+    await api("/api/kontrol/" + encodeURIComponent(veri.kod), { karar:k, not_:not, kontrol_eden:$("#kim").value });
+    await listeYukle(); await ac(veri.kod);
+    $("#kararDurum").textContent = "Kaydedildi.";
+    const sonraki = liste.find(t => t.hoca === "bekliyor" || t.hoca === "degisti");
+    if (sonraki) $("#kararDurum").innerHTML = `Kaydedildi. <button id="sonraki">Sıradaki: ${esc(sonraki.kod)} →</button>`,
+                 $("#sonraki").onclick = () => ac(sonraki.kod);
+  } catch (e) { $("#kararDurum").innerHTML = `<span class="uyari">Kaydedilemedi: ${esc(e.message)}</span>`; }
+}
+
+listeYukle().catch(e => $("#ana").innerHTML = `<div class="bos uyari">Sunucuya ulaşılamadı (${esc(e.message)}). ` +
+  `Siyah "KIK Etiketleme" penceresi açık mı? Sayfayı http://127.0.0.1:8765/kontrol adresinden açın.</div>`);
+</script>
+</body>
+</html>
